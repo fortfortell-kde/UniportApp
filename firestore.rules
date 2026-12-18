@@ -1,0 +1,53 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{d}/documents {
+    function signed() { return request.auth != null; }
+    function role() { return get(/databases/$(d)/documents/users/$(request.auth.uid)).data.role; }
+    function admin() { return signed() && role() == 'admin'; }
+    function staff() { return signed() && (role() == 'admin' || role() == 'lecturer'); }
+
+    match /users/{u} {
+      allow read: if signed() && (request.auth.uid == u || admin());
+      allow create: if signed() && request.auth.uid == u && request.resource.data.role == 'student';
+      allow write: if admin() || (signed() && request.auth.uid == u && !('role' in request.resource.data.diff(resource.data).affectedKeys()));
+    }
+    match /students/{u} {
+      allow read: if signed() && (request.auth.uid == u || staff());
+      allow create: if signed() && request.auth.uid == u;
+      allow update: if signed() && request.auth.uid == u || admin();
+      allow delete: if admin();
+    }
+    match /lecturers/{u} {
+      allow read: if signed();
+      allow update: if signed() && request.auth.uid == u || admin();
+      allow create, delete: if admin();
+    }
+    match /stats/{id} {
+      allow read: if signed();
+      allow write: if admin();
+      allow create: if signed() && request.resource.data.count == 1;
+      allow update: if signed() && request.resource.data.count == resource.data.count + 1;
+    }
+    match /facs/{id} { allow read: if true; allow write: if admin(); }
+    match /{c}/{id} {
+      allow read: if signed() && c in ['courses', 'cal', 'ann', 'tt', 'books', 'settings', 'att', 'gc'];
+      allow write: if admin() && c in ['courses', 'cal', 'ann', 'settings'];
+      allow write: if staff() && c in ['tt', 'books', 'att'];
+      allow create: if signed() && c == 'gc';
+    }
+    match /results/{id} {
+      allow read: if staff() || (signed() && resource.data.m == get(/databases/$(d)/documents/students/$(request.auth.uid)).data.matric);
+      allow create: if staff();
+      allow update, delete: if admin();
+    }
+    match /{c}/{u} {
+      allow read, write: if signed() && request.auth.uid == u && c in ['regs', 'purchases', 'fees'];
+      allow read, write: if admin() && c in ['regs', 'purchases', 'fees'];
+    }
+    match /dm/{id} {
+      allow read: if admin() || (signed() && resource.data.key == request.auth.uid);
+      allow create: if signed();
+      allow delete: if admin();
+    }
+  }
+}
